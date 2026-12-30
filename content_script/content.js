@@ -67,6 +67,33 @@ function updateClassGrade(event) {
     newGradeArea.value = (finalGrade * 100).toPrecision(4) + '%';
 }
 
+function preserveTableColumnWidths(table) {
+    const referenceRow = table.querySelector('.sg-asp-table-data-row');
+    const tableWidth = table.getBoundingClientRect().width;
+    const columnWidths = Array.from(referenceRow.cells, cell => cell.getBoundingClientRect().width);
+
+    // Keep the original inline styles so deactivation can restore the page's table layout.
+    if (!table.hasAttribute('data-extension-original-table-layout')) {
+        table.setAttribute('data-extension-original-table-layout', table.style.tableLayout);
+        table.setAttribute('data-extension-original-table-width', table.style.width);
+    }
+
+    // Fixed layout needs explicit column widths to avoid redistributing space for the new row.
+    if (!table.querySelector(':scope > colgroup')) {
+        const columnGroup = document.createElement('colgroup');
+        columnGroup.dataset.extensionColumnWidths = '';
+        columnWidths.forEach(width => {
+            const column = document.createElement('col');
+            column.style.width = `${width}px`;
+            columnGroup.appendChild(column);
+        });
+        table.insertBefore(columnGroup, table.firstChild);
+    }
+
+    table.style.width = `${tableWidth}px`;
+    table.style.tableLayout = 'fixed';
+}
+
 /**
  * Adds an extra row to the class where the user clicked the button. This allows the user to enter
  * a new hypothetical assignment rather than only editing an already existing grade.
@@ -77,7 +104,10 @@ function addAssignment(event) {
     const className = event.target.closest('.AssignmentClass').querySelector('.sg-header-heading').textContent.trim();
     const newIndex = Math.max(...Object.keys(allNewGrades[className])) + 1;
 
-    event.target.closest('table').style.tableLayout = 'fixed';
+    const table = event.target.closest('table');
+    const referenceRow = table.querySelector('.sg-asp-table-data-row');
+    preserveTableColumnWidths(table);
+
     const newAssignmentRow = document.createElement('tr');
     newAssignmentRow.classList.add('extension', 'assignment-row');
 
@@ -94,6 +124,11 @@ function addAssignment(event) {
         if (index == 5) {
             scoreElement = textInput;
         }
+    }
+
+    // Match the existing row's column count, including columns without an editable field.
+    while (newAssignmentRow.cells.length < referenceRow.cells.length) {
+        newAssignmentRow.appendChild(document.createElement('td'));
     }
 
     const gradeData = {
@@ -312,6 +347,15 @@ function detectUserGradeUpdate()  {
  */
 function removeFunctionality() {
     iframe.removeEventListener('load', detectUserGradeUpdate);
+
+    const tables = content.querySelectorAll('[data-extension-original-table-layout]');
+    tables.forEach(table => {
+        table.style.tableLayout = table.getAttribute('data-extension-original-table-layout');
+        table.style.width = table.getAttribute('data-extension-original-table-width');
+        table.removeAttribute('data-extension-original-table-layout');
+        table.removeAttribute('data-extension-original-table-width');
+        table.querySelector(':scope > colgroup[data-extension-column-widths]')?.remove();
+    });
 
     const textFields = content.querySelectorAll('.extension');
     textFields.forEach(field => {
