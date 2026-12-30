@@ -7,6 +7,7 @@ let allNewGrades = {}; // Same as allRealGrades, but based on user entries  {cla
 const iframe = document.getElementById('sg-legacy-iframe');
 /** @type {HTMLElement} */ let content = null;
 /** @type {HTMLElement} */ let allGradeTables = null;
+let toggleQueue = Promise.resolve();
 
 /**
  * Calculates the new grade of a class after the user enters a new hypothetical grade
@@ -60,6 +61,8 @@ function updateClassGrade(event) {
 
     // Calculate final grade by adding weighted scores user has in each category
     let finalGrade = 0;
+    console.log(categoryWeightedScores);
+    
     Object.values(categoryWeightedScores).forEach(score => finalGrade += score);
     
     // Update final grade shown to user
@@ -201,7 +204,7 @@ async function addFunctionality() {
             // Create text field
             const inputArea = document.createElement('input');
             inputArea.classList.add('extension', 'grade-entry');
-            inputArea.id = 'score';
+            inputArea.dataset.type = 'score';
             
             // Set the default value of grades to be from what the user entered from previous uses of the extension
             let gradeShown = '';
@@ -243,27 +246,47 @@ async function getData() {
         const categoriesTable = userClassElement.querySelector('.sg-content-grid').querySelector('.sg-asp-table-group').querySelector('table');
         const categoryRows = categoriesTable.querySelectorAll('.sg-asp-table-data-row');
 
-        // Loop through each row in the table that stores weights for each category
+        let totalPoints = 0;
         categoryRows.forEach(row => {
+            const rowElements = row.getElementsByTagName('td');
+            console.log(rowElements);
+            totalPoints += Number(rowElements[2].textContent.trim());
+        });
 
-            // Get category names and original weights
+        categoryRows.forEach(row => {
             const rowElements = row.getElementsByTagName('td');
             const categoryName = rowElements[0].textContent.trim();
-            const originalWeightValue = Number(rowElements[4]?.textContent.trim());
-            let categoryWeight = '';
+            const categoryWeight = Number(rowElements[2].textContent.trim()) / totalPoints;
 
-            // Make sure weight is between 0 and 1. If there is only one category, its weight is 1.
-            if (rowElements.length > 4) {
-                categoryWeight = originalWeightValue > 1 ? originalWeightValue / 100 : originalWeightValue;
-            }
-            else {
-                categoryWeight = 1;
-            }
-            
-            // Add values to objects
             categoryWeights[categoryName] = categoryWeight;
             classCategoryWeights[className] = categoryWeights;
         });
+        
+        // Loop through each row in the table that stores weights for each category
+        // categoryRows.forEach(row => {
+            
+        //     // Get category names and original weights
+        //     const rowElements = row.getElementsByTagName('td');
+        //     console.log(rowElements);
+        //     const categoryName = rowElements[0].textContent.trim();
+        //     const originalWeightValue = Number(rowElements[4]?.textContent.trim());
+        //     let categoryWeight = '';
+        //     console.log(originalWeightValue);
+
+        //     // Make sure weight is between 0 and 1. If there is only one category, its weight is 1.
+        //     if (rowElements.length > 4) {
+        //         categoryWeight = originalWeightValue > 1 ? originalWeightValue / 100 : originalWeightValue;
+        //     }
+        //     else {
+        //         categoryWeight = 1;
+        //     }
+        //     console.log(rowElements.length > 4);
+        //     console.log(categoryWeight);
+            
+        //     // Add values to objects
+        //     categoryWeights[categoryName] = categoryWeight;
+        //     classCategoryWeights[className] = categoryWeights;
+        // });
         
         // Get ready to fill object that stores all the user's real grades
         const assignmentData = {}; // Inner object to store grades for each assignment in a specific class {assignment: grade}
@@ -346,8 +369,6 @@ function detectUserGradeUpdate()  {
  * Removes all of the extension's functionality. Runs when user clicks icon again.
  */
 function removeFunctionality() {
-    iframe.removeEventListener('load', detectUserGradeUpdate);
-
     const tables = content.querySelectorAll('[data-extension-original-table-layout]');
     tables.forEach(table => {
         table.style.tableLayout = table.getAttribute('data-extension-original-table-layout');
@@ -386,18 +407,34 @@ function resizeContent() {
 // Runs when the user's grades are loaded
 iframe.addEventListener('load', detectUserGradeUpdate);
 
-chrome.runtime.onMessage.addListener(async (message, _, sendResponse) => {
+chrome.runtime.onMessage.addListener((message, _, sendResponse) => {
 
-    // Add or remove extension functionality if user clicks extension icon
-    if (message.action == 'activate') {
-        await getData();
-        await addFunctionality();
-    }
-    else if (message.action == 'deactivate') {
-        removeFunctionality();
-        content.removeEventListener('click', detectAssignmentButtonClick);
+    if (message.action == 'toggle') {
+        const toggle = async () => {
+            if (!content) {
+                detectUserGradeUpdate();
+            }
+
+            if (content.querySelector('.extension')) {
+                removeFunctionality();
+                content.removeEventListener('click', detectAssignmentButtonClick);
+            }
+            else {
+                await getData();
+                await addFunctionality();
+            }
+        };
+
+        const operation = toggleQueue.then(toggle);
+        toggleQueue = operation.catch(error => {
+            console.error('Failed to toggle extension functionality:', error);
+        });
+        operation.then(
+            () => sendResponse(),
+            error => sendResponse({ error: error.message })
+        );
+        return true;
     }
 
     sendResponse();
-    return true;
 });
